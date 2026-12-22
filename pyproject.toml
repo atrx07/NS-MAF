@@ -11,7 +11,8 @@ dependencies = [
     "torch>=2.0.0",
     "networkx",
     "matplotlib",
-    "pandas"
+    "pandas",
+    "tensorboard"
 ]
 
 [project.optional-dependencies]

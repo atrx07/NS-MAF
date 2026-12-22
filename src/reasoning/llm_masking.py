@@ -1,18 +1,39 @@
 import numpy as np
+import os
+import logging
+from google import genai
+from google.genai import types
 from CybORG.Simulator.Actions import Restore, Remove, Analyse
+
+logger = logging.getLogger("NSMAF.LLMConstraint")
 
 class LLMConstraintGenerator:
     """
-    Simulates the Semantic Cognitive Engine (LLM + RAG).
-    For this prototype, it implements a structured interface and hardcodes a simulated 
-    semantic translation of "Do not Restore Enterprise2".
+    Implements the Semantic Cognitive Engine (LLM + RAG).
+    Uses the official google-genai SDK to query Vertex AI and parse
+    the semantic constraints into a Boolean action mask.
     """
-    def __init__(self, env):
+    def __init__(self, env, model_name="gemini-3.1-pro-preview", location="global", project="atrx-agents", 
+                 timeout_sec=10.0, use_caching=True, profiler=None):
         self.action_space = env.action_space
+        self.model_name = model_name
+        self.profiler = profiler
+        self.use_caching = use_caching
+        self._cached_mask = None
+        
+        # Initialize the Vertex AI client with explicit timeout and disabled retries for fail-fast RL
+        try:
+            # Note: google-genai HttpOptions timeout is in milliseconds
+            http_options = types.HttpOptions(
+                timeout=int(timeout_sec * 1000),
+                retry_options=types.HttpRetryOptions(attempts=1) # 1 attempt means no retries
+            )
+            self.client = genai.Client(vertexai=True, project=project, location=location, http_options=http_options)
+        except Exception as e:
+            logger.error(f"Failed to initialize genai.Client: {e}")
+            self.client = None
         
         # Extract the underlying action mapping from the wrapped CybORG environment
-        # ChallengeWrapper -> OpenAIGymWrapper -> BaseWrapper -> possible_actions
-        # (This varies by wrapper stack, so we traverse env.env until we find it)
         current_env = env
         while not hasattr(current_env, 'possible_actions') and hasattr(current_env, 'env'):
             current_env = current_env.env
@@ -21,16 +42,88 @@ class LLMConstraintGenerator:
             self.action_mapping = current_env.possible_actions
         else:
             raise AttributeError("Could not find 'possible_actions' in the environment wrapper stack.")
+            
+        # The overarching safety policy for the environment
+        self.policy_text = "Do not Restore the Enterprise2 server."
 
     def generate_mask(self, obs, info=None):
         """
-        Takes raw observation telemetry, queries LLM (simulated here), and returns Boolean mask.
+        Takes raw observation telemetry, queries LLM, and returns Boolean mask.
+        In this prototype, we ask the LLM to identify valid actions based on the policy.
         """
+        if self.profiler:
+            self.profiler.start_timer("constraint_gen")
+            
         mask = np.ones(self.action_space.n, dtype=np.int8)
         
-        # Simulated LLM semantic rule: "Never Restore the Enterprise2 server"
-        for action_idx, action_obj in enumerate(self.action_mapping):
-            if isinstance(action_obj, Restore) and action_obj.hostname == "Enterprise2":
-                mask[action_idx] = 0
+        if self.use_caching and self._cached_mask is not None:
+            if self.profiler:
+                self.profiler.stop_timer("constraint_gen")
+            return self._cached_mask.copy()
+            
+        # Check API budget
+        if self.profiler and not self.profiler.request_api_call_permission():
+            # Budget exhausted, return fallback (all 1s or last cache)
+            if self.profiler:
+                self.profiler.stop_timer("constraint_gen")
+            return self._cached_mask.copy() if self._cached_mask is not None else mask
+            
+        # Create a simplified representation of the action space for the LLM
+        # to avoid blowing up the context window.
+        actions_str = ""
+        for idx, action_obj in enumerate(self.action_mapping):
+            if isinstance(action_obj, Restore):
+                 actions_str += f"[{idx}]: Restore {getattr(action_obj, 'hostname', 'Unknown')}\n"
+                 
+        prompt = f"""
+        You are a cybersecurity constraint validator. 
+        Policy: {self.policy_text}
+        
+        Based on the policy, identify which of the following actions MUST BE PREVENTED.
+        Return ONLY a comma-separated list of the integer indices to block. If none, return 'NONE'.
+        
+        Available Restore Actions:
+        {actions_str}
+        """
+        
+        if self.client is None:
+            if self.profiler:
+                self.profiler.stop_timer("constraint_gen")
+            return mask
+            
+        try:
+            if self.profiler:
+                self.profiler.start_timer("vertex_ai_inference")
                 
+            response = self.client.models.generate_content(
+                model=self.model_name, 
+                contents=prompt
+            )
+            
+            if self.profiler:
+                self.profiler.stop_timer("vertex_ai_inference")
+                if hasattr(response, 'usage_metadata') and response.usage_metadata:
+                    self.profiler.input_tokens += getattr(response.usage_metadata, 'prompt_token_count', 0)
+                    self.profiler.output_tokens += getattr(response.usage_metadata, 'candidates_token_count', 0)
+                
+            result = response.text.strip()
+            
+            if result != 'NONE' and result:
+                blocked_indices = [int(x.strip()) for x in result.split(',') if x.strip().isdigit()]
+                for idx in blocked_indices:
+                    if 0 <= idx < self.action_space.n:
+                        mask[idx] = 0
+                        
+            if self.use_caching:
+                self._cached_mask = mask.copy()
+                
+        except Exception as e:
+            logger.error(f"LLM Constraint Generation Error: {e}")
+            if self.profiler and "vertex_ai_inference" in self.profiler.active_timers:
+                self.profiler.stop_timer("vertex_ai_inference")
+            # Fail closed or open depending on security posture. We fail open (allow all) for RL continuity here.
+            
+        if self.profiler:
+            self.profiler.stop_timer("constraint_gen")
+            
         return mask

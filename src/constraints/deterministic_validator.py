@@ -8,10 +8,11 @@ class DeterministicValidatorWrapper(gym.ActionWrapper):
     this wrapper intercepts it, applies the constraint mask, and ensures the action is valid.
     If an invalid action is proposed, it falls back to a safe action (e.g., Sleep/Analyse).
     """
-    def __init__(self, env, constraint_generator, safe_fallback_action=0):
+    def __init__(self, env, constraint_generator, safe_fallback_action=0, profiler=None):
         super().__init__(env)
         self.constraint_generator = constraint_generator
         self.safe_fallback_action = safe_fallback_action # 0 is typically 'Sleep' in CybORG
+        self.profiler = profiler
         self._current_mask = None
         
     def step(self, action):
@@ -21,17 +22,49 @@ class DeterministicValidatorWrapper(gym.ActionWrapper):
             # Intercept and replace with safe fallback
             action = self.safe_fallback_action
             
-        obs, reward, done, info = self.env.step(action)
+        if self.profiler:
+            self.profiler.start_timer("env_step")
+            
+        result = self.env.step(action)
         
-        # Generate next mask for the new state
-        self._current_mask = self.constraint_generator.generate_mask(obs, info)
-        # Store mask in info for the policy to access during training
-        info['action_mask'] = self._current_mask
-        
-        return obs, reward, done, info
+        # Handle Gym 0.21 (4 tuple) vs Gym 0.26 (5 tuple)
+        if len(result) == 4:
+            obs, reward, done, info = result
+            if self.profiler:
+                self.profiler.stop_timer("env_step")
+                self.profiler.step_count += 1
+                if done:
+                    self.profiler.episode_count += 1
+
+            info['action_mask'] = self._current_mask
+            if self.profiler:
+                self.profiler.log_progress()
+            return obs, reward, done, info
+            
+        elif len(result) == 5:
+            obs, reward, terminated, truncated, info = result
+            done = terminated or truncated
+            if self.profiler:
+                self.profiler.stop_timer("env_step")
+                self.profiler.step_count += 1
+                if done:
+                    self.profiler.episode_count += 1
+
+            info['action_mask'] = self._current_mask
+            if self.profiler:
+                self.profiler.log_progress()
+            return obs, reward, terminated, truncated, info
 
     def reset(self, **kwargs):
+        if self.profiler:
+            self.profiler.start_timer("env_reset")
         obs = self.env.reset(**kwargs)
+        if self.profiler:
+            self.profiler.stop_timer("env_reset")
+            # In RL, reset indicates the start of a new episode, but here we count
+            # completed episodes at step(done). We don't double count.
+            
+        # Generate the constraint mask ONCE per episode during reset
         # Handle shimmy returning (obs, info)
         if isinstance(obs, tuple):
             obs_data, info = obs

@@ -8,6 +8,7 @@ from stable_baselines3.common.env_util import make_vec_env
 from environments.cyborg_env import make_cyborg_env
 from reasoning.llm_masking import LLMConstraintGenerator
 from constraints.deterministic_validator import DeterministicValidatorWrapper
+from telemetry.profiler import TrainingProfiler, PPOTimingCallback
 
 def train_ns_maf_ppo(total_timesteps=10000, save_path="results/processed/nsmaf_ppo_model"):
     """
@@ -16,28 +17,37 @@ def train_ns_maf_ppo(total_timesteps=10000, save_path="results/processed/nsmaf_p
     """
     print(f"Initializing NS-MAF PPO Training for {total_timesteps} timesteps...")
     
+    # Initialize profiler
+    profiler = TrainingProfiler(api_request_budget=50) # Budget of 50 API calls
+    
     def make_masked_env():
         env = make_cyborg_env(scenario_name="Scenario2", agent_name="Blue")
-        constraint_gen = LLMConstraintGenerator(env)
-        masked_env = DeterministicValidatorWrapper(env, constraint_gen, safe_fallback_action=0)
+        constraint_gen = LLMConstraintGenerator(
+            env, 
+            use_caching=True, # Critical to avoid severe API bottlenecks
+            profiler=profiler
+        )
+        masked_env = DeterministicValidatorWrapper(env, constraint_gen, safe_fallback_action=0, profiler=profiler)
         return masked_env
         
     # Create the masked environment
     env = make_vec_env(make_masked_env, n_envs=1)
     
     # Initialize PPO Model
-    # Note: In a true implementation, we'd use sb3-contrib's MaskablePPO to apply the mask 
-    # natively to the probability distribution during training. 
-    # Here, our Wrapper enforces it at the environment level as a fallback.
     model = PPO("MlpPolicy", env, verbose=1, learning_rate=3e-4, n_steps=2048, batch_size=64)
     
+    # Callback to measure PPO gradient update latency
+    ppo_callback = PPOTimingCallback(profiler=profiler)
+    
     # Train
-    model.learn(total_timesteps=total_timesteps)
+    model.learn(total_timesteps=total_timesteps, callback=ppo_callback)
     
     # Save the model
     os.makedirs(os.path.dirname(save_path), exist_ok=True)
     model.save(save_path)
     print(f"Model saved to {save_path}")
+    
+    profiler.print_summary_table()
     
     return model
 

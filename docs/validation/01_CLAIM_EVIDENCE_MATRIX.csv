@@ -1,0 +1,9 @@
+ID,Claim,Location,Evidence_Found,Verification_Status,Confidence,Required_Correction
+C001,"NS-MAF reduces MTTM by 84.3%",Abstract,None. No training logs or evaluation scripts exist.,UNSUPPORTED,High,"Remove definitive claim; rewrite as hypothesized goal."
+C002,"maintaining a sub-1% critical service disruption rate",Abstract,None. No simulation data exists.,UNSUPPORTED,High,"Remove definitive claim."
+C003,"We implement and evaluate NS-MAF against state-of-the-art DRL",Section I (Intro),None. No implementation code in workspace.,UNSUPPORTED,High,"Change to 'We propose an implementation and evaluation protocol'."
+C004,"Table I: Experimental Results Averaged Over 1,000 Test Episodes",Section VI,None. Data is entirely synthetic.,FABRICATED,High,"Delete Table I entirely. Replace with description of proposed metrics."
+C005,"The agents were trained for 10,000 episodes on the simulated cluster.",Section VI,None. No Ray RLlib checkpoints exist.,FABRICATED,High,"Remove statement. Outline as future work."
+C006,"NS-MAF converged in just 1,200 episodes.",Section VI.C,None. No learning curves exist.,FABRICATED,High,"Remove claim. Hypothesize that LLM masking will accelerate convergence."
+C007,"PentestGPT utilizes LLMs for offensive security tasks",Section II.A,PentestGPT GitHub repository.,VERIFIED,High,"None required."
+C008,"Cyber defense modeled as a POMDP",Section III,Standard mathematical formulation provided.,VERIFIED,High,"None required."

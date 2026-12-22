@@ -1,0 +1,5 @@
+# LIMITATIONS AND FAILURES
+
+1. **Gym / Gymnasium Compatibility:** The most significant failure point during the engineering sprint was bridging CybORG (legacy OpenAI `gym`) with modern RL toolchains (`stable-baselines3` using `gymnasium`). `shimmy` provided a functional patch, but warning messages about legacy environment wrapping persist.
+2. **Missing Real LLM Integration:** The current NS-MAF code simulates the LLM output. Integrating an actual asynchronous API call into the tight synchronous `step()` loop of a Gym environment without devastating FPS drops remains an unsolved engineering challenge for future phases.
+3. **Graph Neural Network (GNN):** We opted out of using PyTorch Geometric for the state representation in this iteration. CybORG outputs a fixed flat vector natively via `ChallengeWrapper`. Building a dynamic heterogenous graph from CybORG telemetry requires a significant overhaul of the environment's internal observation parser.

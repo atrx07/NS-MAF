@@ -1,0 +1,31 @@
+# Environments
+.env
+.venv
+env/
+venv/
+ENV/
+env.bak/
+venv.bak/
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.pytest_cache/
+
+# Local CybORG Clone (managed via instructions)
+CybORG/
+
+# IDEs
+.idea/
+.vscode/
+
+# Results & Models
+results/processed/*
+results/raw/*
+!results/processed/.gitkeep
+!results/raw/.gitkeep
+*.zip
+*.pt
+*.pth

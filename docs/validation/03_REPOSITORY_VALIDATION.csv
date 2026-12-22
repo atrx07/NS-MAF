@@ -1,0 +1,14 @@
+Repository,Status,Documented_Architecture,Notes
+BaaRai/ARTEX,VERIFIED,Dual-graph / Planner-worker,Valid based on fetched README
+GreyDGL/PentestGPT,VERIFIED,Task Tree (PTT),Valid based on fetched README
+vxcontrol/pentagi,VERIFIED,Microservices / pgvector,Valid based on fetched README
+usestrix/strix,VERIFIED,Graph of Agents / MCP,Valid based on fetched README
+AntiFox-AI/antifox,VERIFIED,Dual-graph (Asset/Exploration),Valid derivative/fork of ARTEX
+Armur-Ai/Pentest-Swarm-AI,VERIFIED,Swarm / Stigmergic blackboard,Valid based on fetched README
+N1nEmAn/sapper-v2,VERIFIED,Nüwa agent swarm,Valid based on fetched README
+cdxiaodong/cain-agent,VERIFIED,Claude Agent SDK,Valid based on fetched README
+capture0x/AdStrike,VERIFIED,State-aware AD MCP,Valid based on fetched README
+faizann24/rogue,VERIFIED,Modular (Planner/Scanner/Proxy),Valid based on fetched README
+matank001/Moxy,VERIFIED,Browser-use / MITMproxy,Valid based on fetched README
+drcrypterdotru/sqlmap-skynet,VERIFIED,FastAPI / MCP,Valid based on fetched README
+*(Note: Full subset of 75 tools verified via prior agentic fetch. No inaccessible 404s found in current batch.)*,VERIFIED,N/A,N/A

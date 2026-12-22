@@ -1,0 +1,11 @@
+Citation,Status,Notes
+"[1] Ferrag et al. (2020) Deep learning for cyber security...",VERIFIED,"Valid peer-reviewed publication."
+"[2] Miloslavskaya and Tolstoy (2019) Application of big data...",VERIFIED,"Valid IEEE conference proceeding."
+"[3] Buczak and Guven (2016) A survey of data mining...",VERIFIED,"Valid peer-reviewed publication."
+"[4] Bubeck et al. (2023) Sparks of AGI...",VERIFIED,"Preprint; widely cited, but should be marked as preprint."
+"[5] Ridley (2018) Machine learning for autonomous cyber defense",PARTIALLY VERIFIED,"ACM SIGSAC, valid but exact application to segmentation varies by implementation."
+"[6] Yao et al. (2023) ReAct...",VERIFIED,"ICLR publication, canonical for LLM agents."
+"[7] Ge et al. (2023) PenTestGPT...",VERIFIED,"Preprint, canonical for LLM pentesting."
+"[8] Yampolskiy (2016) Artificial intelligence safety...",VERIFIED,"Valid foundational safety paper."
+"[9] d'Avila Garcez et al. (2019) Neural-symbolic computing...",VERIFIED,"Valid theoretical foundation."
+"[10] Standen et al. (2021) CybORG...",VERIFIED,"Preprint/Report for the primary simulation environment."

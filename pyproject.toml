@@ -1,0 +1,20 @@
+[project]
+name = "ns-maf"
+version = "0.1.0"
+description = "Neuro-Symbolic Multi-Agent Framework for Autonomous Cyber Threat Remediation"
+readme = "README.md"
+requires-python = ">=3.9"
+dependencies = [
+    "gym==0.26.2",
+    "numpy<2.0.0",
+    "stable-baselines3>=2.0.0",
+    "torch>=2.0.0",
+    "networkx",
+    "matplotlib",
+    "pandas"
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest"
+]

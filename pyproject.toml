@@ -12,7 +12,8 @@ dependencies = [
     "networkx",
     "matplotlib",
     "pandas",
-    "tensorboard"
+    "tensorboard",
+    "google-genai"
 ]
 
 [project.optional-dependencies]

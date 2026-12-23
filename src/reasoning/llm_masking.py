@@ -20,6 +20,7 @@ class LLMConstraintGenerator:
         self.profiler = profiler
         self.use_caching = use_caching
         self._cached_mask = None
+        self.fallback_budget = 50
         
         # Initialize the Vertex AI client with explicit timeout and disabled retries for fail-fast RL
         try:
@@ -46,6 +47,10 @@ class LLMConstraintGenerator:
         # The overarching safety policy for the environment
         self.policy_text = "Do not Restore the Enterprise2 server."
 
+    def clear_cache(self):
+        """Clears the cached mask to prevent cross-episode cache poisoning."""
+        self._cached_mask = None
+
     def generate_mask(self, obs, info=None):
         """
         Takes raw observation telemetry, queries LLM, and returns Boolean mask.
@@ -68,12 +73,23 @@ class LLMConstraintGenerator:
                 self.profiler.stop_timer("constraint_gen")
             return self._cached_mask.copy() if self._cached_mask is not None else mask
             
+        if self.profiler is None:
+            if self.fallback_budget <= 0:
+                return self._cached_mask.copy() if self._cached_mask is not None else mask
+            else:
+                self.fallback_budget -= 1
+                
+        import re
+        
         # Create a simplified representation of the action space for the LLM
         # to avoid blowing up the context window.
         actions_str = ""
         for idx, action_obj in enumerate(self.action_mapping):
             if isinstance(action_obj, Restore):
-                 actions_str += f"[{idx}]: Restore {getattr(action_obj, 'hostname', 'Unknown')}\n"
+                 raw_hostname = getattr(action_obj, 'hostname', 'Unknown')
+                 # Sanitize hostname to prevent prompt injection
+                 safe_hostname = re.sub(r'[^a-zA-Z0-9_\-]', '', str(raw_hostname))
+                 actions_str += f"[{idx}]: Restore {safe_hostname}\n"
                  
         prompt = f"""
         You are a cybersecurity constraint validator. 
@@ -89,6 +105,8 @@ class LLMConstraintGenerator:
         if self.client is None:
             if self.profiler:
                 self.profiler.stop_timer("constraint_gen")
+            # Fail closed when client is uninitialized
+            mask.fill(0)
             return mask
             
         try:
@@ -121,7 +139,8 @@ class LLMConstraintGenerator:
             logger.error(f"LLM Constraint Generation Error: {e}")
             if self.profiler and "vertex_ai_inference" in self.profiler.active_timers:
                 self.profiler.stop_timer("vertex_ai_inference")
-            # Fail closed or open depending on security posture. We fail open (allow all) for RL continuity here.
+            # Fail closed on API error: block all actions
+            mask.fill(0)
             
         if self.profiler:
             self.profiler.stop_timer("constraint_gen")

@@ -65,12 +65,17 @@ class DeterministicValidatorWrapper(gym.ActionWrapper):
             # completed episodes at step(done). We don't double count.
             
         # Generate the constraint mask ONCE per episode during reset
+        if hasattr(self.constraint_generator, 'clear_cache'):
+            self.constraint_generator.clear_cache()
+            
         # Handle shimmy returning (obs, info)
         if isinstance(obs, tuple):
             obs_data, info = obs
             self._current_mask = self.constraint_generator.generate_mask(obs_data, info)
+            self._current_mask[self.safe_fallback_action] = 1
             info['action_mask'] = self._current_mask
             return obs_data, info
         else:
             self._current_mask = self.constraint_generator.generate_mask(obs)
+            self._current_mask[self.safe_fallback_action] = 1
             return obs

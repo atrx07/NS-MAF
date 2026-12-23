@@ -66,8 +66,14 @@ def make_cyborg_env(scenario_name="Scenario2", agent_name='Blue', max_steps=100)
     
     # Patch seed method for Shimmy/SB3 compatibility
     def seed(seed=None):
-        pass
-    
+        if seed is not None:
+            cyborg.set_seed(seed)
+            if hasattr(env, 'action_space'):
+                env.action_space.seed(seed)
+            if hasattr(env, 'observation_space'):
+                env.observation_space.seed(seed)
+        return [seed]
+
     env.seed = seed
     
     return env

@@ -45,6 +45,7 @@ def train_ns_maf_ppo(total_timesteps=10000, save_path="results/processed/nsmaf_p
     # Save the model
     os.makedirs(os.path.dirname(save_path), exist_ok=True)
     model.save(save_path)
+    os.chmod(save_path + '.zip', 0o600)
     print(f"Model saved to {save_path}")
     
     profiler.print_summary_table()

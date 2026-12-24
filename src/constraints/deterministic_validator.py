@@ -8,12 +8,32 @@ class DeterministicValidatorWrapper(gym.ActionWrapper):
     this wrapper intercepts it, applies the constraint mask, and ensures the action is valid.
     If an invalid action is proposed, it falls back to a safe action (e.g., Sleep/Analyse).
     """
-    def __init__(self, env, constraint_generator, safe_fallback_action=0, profiler=None):
+    def __init__(self, env, constraint_generator, safe_fallback_action=None, profiler=None):
         super().__init__(env)
         self.constraint_generator = constraint_generator
-        self.safe_fallback_action = safe_fallback_action # 0 is typically 'Sleep' in CybORG
         self.profiler = profiler
         self._current_mask = None
+        
+        # Dynamically resolve safe fallback if not provided
+        if safe_fallback_action is not None:
+            self.safe_fallback_action = safe_fallback_action
+        else:
+            self.safe_fallback_action = self._resolve_safe_fallback()
+            
+    def _resolve_safe_fallback(self):
+        """Dynamically finds a safe action index (Sleep or Analyse) from possible actions."""
+        current_env = self.env
+        while not hasattr(current_env, 'possible_actions') and hasattr(current_env, 'env'):
+            current_env = current_env.env
+            
+        if hasattr(current_env, 'possible_actions'):
+            for idx, action in enumerate(current_env.possible_actions):
+                action_name = action.__class__.__name__
+                if action_name in ['Sleep', 'Analyse']:
+                    return idx
+        
+        # Fallback to 0 only if resolution completely fails
+        return 0
         
     def step(self, action):
         # Validate action against the current mask

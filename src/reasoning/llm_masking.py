@@ -87,9 +87,10 @@ class LLMConstraintGenerator:
         for idx, action_obj in enumerate(self.action_mapping):
             if isinstance(action_obj, Restore):
                  raw_hostname = getattr(action_obj, 'hostname', 'Unknown')
-                 # Sanitize hostname to prevent prompt injection
+                 # Sanitize hostname and action class to prevent prompt injection
                  safe_hostname = re.sub(r'[^a-zA-Z0-9_\-]', '', str(raw_hostname))
-                 actions_str += f"[{idx}]: Restore {safe_hostname}\n"
+                 safe_action_name = re.sub(r'[^a-zA-Z0-9_\-]', '', str(action_obj.__class__.__name__))
+                 actions_str += f"[{idx}]: {safe_action_name} {safe_hostname}\n"
                  
         prompt = f"""
         You are a cybersecurity constraint validator. 

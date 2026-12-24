@@ -41,13 +41,46 @@ def run_git_milestone(message):
     except Exception as e:
         logger.error(f"Git operation failed (non-fatal): {e}")
 
+import glob
+
+def find_latest_checkpoint(chkpt_dir, prefix):
+    """Finds the latest SB3 checkpoint in a directory based on the step count in the filename."""
+    checkpoints = glob.glob(os.path.join(chkpt_dir, f"{prefix}_*steps.zip"))
+    if not checkpoints:
+        return None, 0
+        
+    # Extract the step count from filenames like 'b2_42_250000_steps.zip'
+    latest_chkpt = None
+    max_steps = -1
+    
+    for cp in checkpoints:
+        try:
+            # Parse the step count (assumes format name_prefix_[step]_steps.zip)
+            parts = os.path.basename(cp).replace('.zip', '').split('_')
+            # Find the index of 'steps' and take the preceding element
+            step_idx = parts.index('steps')
+            steps = int(parts[step_idx - 1])
+            
+            if steps > max_steps:
+                max_steps = steps
+                latest_chkpt = cp
+        except (ValueError, IndexError):
+            continue
+            
+    return latest_chkpt, max_steps
+
 def run_b2():
-    logger.info("=== Starting B2 (Unconstrained PPO) Statistical Runs ===")
+    logger.info("=== Starting/Resuming B2 (Unconstrained PPO) Statistical Runs ===")
     os.makedirs("results/processed/b2", exist_ok=True)
     os.makedirs("results/raw/tb_logs/b2", exist_ok=True)
 
     for seed in SEEDS:
         logger.info(f"--- B2 Run | Seed: {seed} ---")
+        final_path = f"results/processed/b2/b2_final_seed_{seed}.zip"
+        if os.path.exists(final_path):
+            logger.info(f"Seed {seed} already completed. Skipping.")
+            continue
+            
         set_random_seed(seed)
         
         def make_env():
@@ -57,18 +90,29 @@ def run_b2():
             
         env = make_vec_env(make_env, n_envs=1, seed=seed)
         
-        model = PPO("MlpPolicy", env, verbose=0, tensorboard_log="results/raw/tb_logs/b2/", 
-                    learning_rate=3e-4, n_steps=2048, batch_size=64)
-        
         chkpt_dir = f"results/processed/b2/seed_{seed}_checkpoints/"
         os.makedirs(chkpt_dir, exist_ok=True)
-        checkpoint_callback = CheckpointCallback(save_freq=250000, save_path=chkpt_dir, name_prefix=f"b2_{seed}")
+        prefix = f"b2_{seed}"
         
-        model.learn(total_timesteps=TIMESTEPS, callback=checkpoint_callback, tb_log_name=f"ppo_seed_{seed}")
+        latest_chkpt, steps_done = find_latest_checkpoint(chkpt_dir, prefix)
+        remaining_timesteps = TIMESTEPS - steps_done
         
-        final_path = f"results/processed/b2/b2_final_seed_{seed}"
-        model.save(final_path)
-        os.chmod(final_path + '.zip', 0o600)
+        if latest_chkpt:
+            logger.info(f"Found checkpoint: {latest_chkpt}. Resuming from step {steps_done}. {remaining_timesteps} steps remaining.")
+            model = PPO.load(latest_chkpt, env=env, tensorboard_log="results/raw/tb_logs/b2/")
+        else:
+            logger.info("No checkpoint found. Starting from scratch.")
+            model = PPO("MlpPolicy", env, verbose=0, tensorboard_log="results/raw/tb_logs/b2/", 
+                        learning_rate=3e-4, n_steps=2048, batch_size=64)
+        
+        if remaining_timesteps > 0:
+            checkpoint_callback = CheckpointCallback(save_freq=250000, save_path=chkpt_dir, name_prefix=prefix)
+            # Use reset_num_timesteps=False to append to the same TensorBoard curves
+            model.learn(total_timesteps=remaining_timesteps, callback=checkpoint_callback, tb_log_name=f"ppo_seed_{seed}", reset_num_timesteps=False)
+        
+        final_path_no_ext = f"results/processed/b2/b2_final_seed_{seed}"
+        model.save(final_path_no_ext)
+        os.chmod(final_path_no_ext + '.zip', 0o600)
         logger.info(f"Saved B2 final model for seed {seed}")
 
     metadata = {
@@ -85,12 +129,17 @@ def run_b2():
     run_git_milestone("feat(experiments): complete B2 unconstrained baseline statistical runs\n\n- Ran 1M timesteps across 5 seeds.\n- Preserved metadata and triggered milestone commit.")
 
 def run_b6():
-    logger.info("=== Starting B6 (NS-MAF PPO) Statistical Runs ===")
+    logger.info("=== Starting/Resuming B6 (NS-MAF PPO) Statistical Runs ===")
     os.makedirs("results/processed/b6", exist_ok=True)
     os.makedirs("results/raw/tb_logs/b6", exist_ok=True)
 
     for seed in SEEDS:
         logger.info(f"--- B6 Run | Seed: {seed} ---")
+        final_path = f"results/processed/b6/b6_final_seed_{seed}.zip"
+        if os.path.exists(final_path):
+            logger.info(f"Seed {seed} already completed. Skipping.")
+            continue
+            
         set_random_seed(seed)
         
         profiler = TrainingProfiler(api_request_budget=50000)
@@ -106,26 +155,36 @@ def run_b6():
                 use_caching=True,
                 profiler=profiler
             )
-            masked_env = DeterministicValidatorWrapper(env, constraint_gen, safe_fallback_action=0, profiler=profiler)
+            masked_env = DeterministicValidatorWrapper(env, constraint_gen, safe_fallback_action=None, profiler=profiler)
             return masked_env
             
         env = make_vec_env(make_masked_env, n_envs=1, seed=seed)
         
-        model = PPO("MlpPolicy", env, verbose=0, tensorboard_log="results/raw/tb_logs/b6/", 
-                    learning_rate=3e-4, n_steps=2048, batch_size=64)
-        
         chkpt_dir = f"results/processed/b6/seed_{seed}_checkpoints/"
         os.makedirs(chkpt_dir, exist_ok=True)
-        checkpoint_callback = CheckpointCallback(save_freq=250000, save_path=chkpt_dir, name_prefix=f"b6_{seed}")
-        ppo_callback = PPOTimingCallback(profiler=profiler)
+        prefix = f"b6_{seed}"
         
-        callbacks = CallbackList([checkpoint_callback, ppo_callback])
+        latest_chkpt, steps_done = find_latest_checkpoint(chkpt_dir, prefix)
+        remaining_timesteps = TIMESTEPS - steps_done
         
-        model.learn(total_timesteps=TIMESTEPS, callback=callbacks, tb_log_name=f"ppo_seed_{seed}")
+        if latest_chkpt:
+            logger.info(f"Found checkpoint: {latest_chkpt}. Resuming from step {steps_done}. {remaining_timesteps} steps remaining.")
+            model = PPO.load(latest_chkpt, env=env, tensorboard_log="results/raw/tb_logs/b6/")
+        else:
+            logger.info("No checkpoint found. Starting from scratch.")
+            model = PPO("MlpPolicy", env, verbose=0, tensorboard_log="results/raw/tb_logs/b6/", 
+                        learning_rate=3e-4, n_steps=2048, batch_size=64)
         
-        final_path = f"results/processed/b6/b6_final_seed_{seed}"
-        model.save(final_path)
-        os.chmod(final_path + '.zip', 0o600)
+        if remaining_timesteps > 0:
+            checkpoint_callback = CheckpointCallback(save_freq=250000, save_path=chkpt_dir, name_prefix=prefix)
+            ppo_callback = PPOTimingCallback(profiler=profiler)
+            callbacks = CallbackList([checkpoint_callback, ppo_callback])
+            
+            model.learn(total_timesteps=remaining_timesteps, callback=callbacks, tb_log_name=f"ppo_seed_{seed}", reset_num_timesteps=False)
+        
+        final_path_no_ext = f"results/processed/b6/b6_final_seed_{seed}"
+        model.save(final_path_no_ext)
+        os.chmod(final_path_no_ext + '.zip', 0o600)
 
         report = profiler.generate_report()
         with open(f"results/processed/b6/profiler_report_seed_{seed}.json", "w") as f:

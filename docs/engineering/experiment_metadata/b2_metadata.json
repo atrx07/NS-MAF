@@ -1,0 +1,14 @@
+{
+    "baseline": "B2",
+    "seeds": [
+        42,
+        123,
+        456,
+        789,
+        1024
+    ],
+    "timesteps_per_seed": 1000000,
+    "n_envs": 1,
+    "algorithm": "PPO",
+    "status": "Completed"
+}

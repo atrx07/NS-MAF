@@ -1,0 +1,73 @@
+{
+    "overall": {
+        "elapsed_seconds": 7234.796129599999,
+        "total_steps": 251904,
+        "total_episodes": 2519,
+        "fps": 34.81839646723084,
+        "cpu_util_percent": 1118.0,
+        "mem_util_mb": 323.2109375,
+        "api_calls_made": 2520,
+        "api_request_budget": 50000,
+        "api_calls_per_step": 0.010003810975609756,
+        "input_tokens": 530380,
+        "output_tokens": 6786,
+        "estimated_cost_usd": 0.04181429999999999
+    },
+    "timings": {
+        "env_reset": {
+            "count": 2520,
+            "total_time_sec": 32.363255000003846,
+            "exclusive_time_sec": 0,
+            "mean_sec": 0.012842561507938034,
+            "std_sec": 0.021572797833426433,
+            "median_sec": 0.010316550004063174,
+            "min_sec": 0.007454600010532886,
+            "max_sec": 0.25822280001011677,
+            "pct_of_elapsed": 0.0
+        },
+        "env_step": {
+            "count": 251904,
+            "total_time_sec": 571.2662124868075,
+            "exclusive_time_sec": 571.2662124868075,
+            "mean_sec": 0.0022677933359010077,
+            "std_sec": 0.0015046653665326448,
+            "median_sec": 0.0022249000030569732,
+            "min_sec": 0.0015027000044938177,
+            "max_sec": 0.20147129998076707,
+            "pct_of_elapsed": 7.89609274751453
+        },
+        "constraint_gen": {
+            "count": 2520,
+            "total_time_sec": 6419.357389100216,
+            "exclusive_time_sec": 0.24732599998242222,
+            "mean_sec": 2.5473640432937366,
+            "std_sec": 1.052046744495511,
+            "median_sec": 2.5180729999992764,
+            "min_sec": 0.122622599999886,
+            "max_sec": 8.573769200011156,
+            "pct_of_elapsed": 0.00341856212050714
+        },
+        "vertex_ai_inference": {
+            "count": 2520,
+            "total_time_sec": 6419.110063100234,
+            "exclusive_time_sec": 6419.110063100234,
+            "mean_sec": 2.5472658980556484,
+            "std_sec": 1.0520409635487094,
+            "median_sec": 2.5179769499955,
+            "min_sec": 0.12255469997762702,
+            "max_sec": 8.57371999998577,
+            "pct_of_elapsed": 88.72551414182193
+        },
+        "ppo_update": {
+            "count": 123,
+            "total_time_sec": 86.89727990006213,
+            "exclusive_time_sec": 86.89727990006213,
+            "mean_sec": 0.7064819504070092,
+            "std_sec": 0.11836800540469639,
+            "median_sec": 0.6799146000121254,
+            "min_sec": 0.5371517000021413,
+            "max_sec": 1.4592682000075001,
+            "pct_of_elapsed": 1.2011019846784063
+        }
+    }
+}

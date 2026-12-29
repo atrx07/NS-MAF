@@ -22,10 +22,7 @@ CybORG/
 .vscode/
 
 # Results & Models
-results/processed/*
-results/raw/*
 !results/processed/.gitkeep
 !results/raw/.gitkeep
-*.zip
 *.pt
 *.pth

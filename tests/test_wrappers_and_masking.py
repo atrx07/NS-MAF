@@ -134,3 +134,30 @@ def test_llm_masking_cache_clear(base_env, mock_profiler):
     validator_env.reset()
     # It generates a new mask during reset, so call count increases by 1
     assert mock_client.models.generate_content.call_count == call_count + 1
+
+def test_llm_masking_fail_fast_abort(base_env, mock_profiler):
+    """Test that the generator aborts after 5 consecutive errors."""
+    constraint_gen = LLMConstraintGenerator(
+        base_env, 
+        use_caching=False, 
+        profiler=mock_profiler
+    )
+    
+    # Mock client to always raise an exception
+    mock_client = MagicMock()
+    mock_client.models.generate_content.side_effect = Exception("Vertex Quota Exceeded")
+    constraint_gen.client = mock_client
+    
+    # First 4 calls should just fail closed (return zeros) and increment counter
+    for i in range(4):
+        mask = constraint_gen.generate_mask(np.zeros(1))
+        assert np.all(mask == 0)
+        assert constraint_gen.consecutive_errors == i + 1
+        
+    # The 5th call should call sys.exit(1)
+    with pytest.raises(SystemExit) as excinfo:
+        constraint_gen.generate_mask(np.zeros(1))
+        
+    assert excinfo.value.code == 1
+    assert constraint_gen.consecutive_errors == 5
+    assert mock_profiler.api_fallbacks == 5

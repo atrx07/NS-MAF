@@ -21,6 +21,7 @@ class LLMConstraintGenerator:
         self.use_caching = use_caching
         self._cached_mask = None
         self.fallback_budget = 50
+        self.consecutive_errors = 0
         
         # Initialize the Vertex AI client with explicit timeout and disabled retries for fail-fast RL
         try:
@@ -127,6 +128,10 @@ class LLMConstraintGenerator:
                 
             result = response.text.strip()
             
+            self.consecutive_errors = 0
+            if self.profiler:
+                self.profiler.api_successes += 1
+            
             if result != 'NONE' and result:
                 blocked_indices = [int(x.strip()) for x in result.split(',') if x.strip().isdigit()]
                 for idx in blocked_indices:
@@ -137,7 +142,18 @@ class LLMConstraintGenerator:
                 self._cached_mask = mask.copy()
                 
         except Exception as e:
-            logger.error(f"LLM Constraint Generation Error: {e}")
+            self.consecutive_errors += 1
+            if self.profiler:
+                self.profiler.api_fallbacks += 1
+                
+            import datetime
+            logger.error(f"[{datetime.datetime.now()}] LLM Constraint Generation Error: {e}. Fallback triggered (Error {self.consecutive_errors}/5).")
+            
+            if self.consecutive_errors >= 5:
+                logger.critical("5 consecutive Vertex AI API errors. Aborting run to prevent garbage data generation.")
+                import sys
+                sys.exit(1)
+                
             if self.profiler and "vertex_ai_inference" in self.profiler.active_timers:
                 self.profiler.stop_timer("vertex_ai_inference")
             # Fail closed on API error: block all actions

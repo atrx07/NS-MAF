@@ -81,6 +81,8 @@ class TrainingProfiler:
     def __init__(self, api_request_budget: int = 20):
         self.api_request_budget = api_request_budget
         self.api_calls_made = 0
+        self.api_successes = 0
+        self.api_fallbacks = 0
         self.api_budget_exhausted = False
         self.input_tokens = 0
         self.output_tokens = 0
@@ -154,6 +156,8 @@ class TrainingProfiler:
                 "cpu_util_percent": self.process.cpu_percent(),
                 "mem_util_mb": self.process.memory_info().rss / (1024 * 1024),
                 "api_calls_made": self.api_calls_made,
+                "api_successes": self.api_successes,
+                "api_fallbacks": self.api_fallbacks,
                 "api_request_budget": self.api_request_budget,
                 "api_calls_per_step": self.api_calls_made / self.step_count if self.step_count > 0 else 0.0,
                 "input_tokens": self.input_tokens,

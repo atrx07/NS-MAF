@@ -10,5 +10,12 @@
     "timesteps_per_seed": 1000000,
     "n_envs": 1,
     "algorithm": "NS-MAF PPO",
-    "status": "Completed"
+    "status": "In Progress",
+    "seed_status": {
+        "42": "Completed",
+        "123": "Completed",
+        "456": "Paused at 750k",
+        "789": "Pending Rerun",
+        "1024": "Pending Rerun"
+    }
 }

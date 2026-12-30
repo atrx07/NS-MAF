@@ -233,8 +233,8 @@ def test_llm_masking_429_retry_success(mock_time, mock_sleep, base_env, mock_pro
     assert constraint_gen.consecutive_errors == 0
     # Successes should be 1
     assert mock_profiler.api_successes == 1
-    # 429s should be 2
-    assert mock_profiler.api_429_errors == 2
+    # 429s/504s should be 2
+    assert mock_profiler.api_retryable_errors == 2
     # Retries should be 2
     assert mock_profiler.api_retries == 2
     # Fallbacks should be 0 since it didn't fail-closed

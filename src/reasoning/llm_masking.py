@@ -1,9 +1,15 @@
 import numpy as np
+import time
+import datetime
 import os
 import logging
 from google import genai
 from google.genai import types
 from CybORG.Simulator.Actions import Restore, Remove, Analyse
+
+# Rate limiting and backoff settings
+VERTEX_MIN_CALL_INTERVAL_S = 1.5
+_last_api_call_time = 0.0
 
 logger = logging.getLogger("NSMAF.LLMConstraint")
 
@@ -111,55 +117,97 @@ class LLMConstraintGenerator:
             mask.fill(0)
             return mask
             
-        try:
-            if self.profiler:
-                self.profiler.start_timer("vertex_ai_inference")
+        global _last_api_call_time
+        
+        # Enforce global rate limit
+        now = time.time()
+        time_since_last = now - _last_api_call_time
+        if time_since_last < VERTEX_MIN_CALL_INTERVAL_S:
+            time.sleep(VERTEX_MIN_CALL_INTERVAL_S - time_since_last)
+        _last_api_call_time = time.time()
+        
+        backoff_schedule = [30, 60, 120, 240]
+        attempt = 0
+        max_attempts = len(backoff_schedule) + 1
+        
+        while attempt < max_attempts:
+            try:
+                if self.profiler:
+                    self.profiler.start_timer("vertex_ai_inference")
+                    
+                response = self.client.models.generate_content(
+                    model=self.model_name, 
+                    contents=prompt
+                )
                 
-            response = self.client.models.generate_content(
-                model=self.model_name, 
-                contents=prompt
-            )
-            
-            if self.profiler:
-                self.profiler.stop_timer("vertex_ai_inference")
-                if hasattr(response, 'usage_metadata') and response.usage_metadata:
-                    self.profiler.input_tokens += getattr(response.usage_metadata, 'prompt_token_count', 0)
-                    self.profiler.output_tokens += getattr(response.usage_metadata, 'candidates_token_count', 0)
+                # Update global time again after call finishes to rate limit post-call
+                _last_api_call_time = time.time()
                 
-            result = response.text.strip()
-            
-            self.consecutive_errors = 0
-            if self.profiler:
-                self.profiler.api_successes += 1
-            
-            if result != 'NONE' and result:
-                blocked_indices = [int(x.strip()) for x in result.split(',') if x.strip().isdigit()]
-                for idx in blocked_indices:
-                    if 0 <= idx < self.action_space.n:
-                        mask[idx] = 0
+                if self.profiler:
+                    self.profiler.stop_timer("vertex_ai_inference")
+                    if hasattr(response, 'usage_metadata') and response.usage_metadata:
+                        self.profiler.input_tokens += getattr(response.usage_metadata, 'prompt_token_count', 0)
+                        self.profiler.output_tokens += getattr(response.usage_metadata, 'candidates_token_count', 0)
+                    
+                result = response.text.strip()
+                
+                self.consecutive_errors = 0
+                if self.profiler:
+                    self.profiler.api_successes += 1
+                
+                if result != 'NONE' and result:
+                    blocked_indices = [int(x.strip()) for x in result.split(',') if x.strip().isdigit()]
+                    for idx in blocked_indices:
+                        if 0 <= idx < self.action_space.n:
+                            mask[idx] = 0
+                            
+                if self.use_caching:
+                    self._cached_mask = mask.copy()
+                
+                # Success, break out of retry loop
+                break
+                    
+            except Exception as e:
+                _last_api_call_time = time.time()
+                
+                if self.profiler and "vertex_ai_inference" in self.profiler.active_timers:
+                    self.profiler.stop_timer("vertex_ai_inference")
+                
+                error_str = str(e)
+                is_429 = "429" in error_str or "RESOURCE_EXHAUSTED" in error_str or "Quota Exceeded" in error_str
+                
+                if is_429:
+                    if self.profiler:
+                        self.profiler.api_429_errors += 1
                         
-            if self.use_caching:
-                self._cached_mask = mask.copy()
+                    if attempt < len(backoff_schedule):
+                        wait_time = backoff_schedule[attempt]
+                        if self.profiler:
+                            self.profiler.api_retries += 1
+                        logger.warning(f"[{datetime.datetime.now()}] Vertex API 429/RESOURCE_EXHAUSTED. Retrying in {wait_time}s (Attempt {attempt+1}/{len(backoff_schedule)}). Error: {e}")
+                        time.sleep(wait_time)
+                        attempt += 1
+                        continue # Retry the loop
+                    else:
+                        logger.error(f"[{datetime.datetime.now()}] Exhausted all {len(backoff_schedule)} backoff retries for 429 error.")
                 
-        except Exception as e:
-            self.consecutive_errors += 1
-            if self.profiler:
-                self.profiler.api_fallbacks += 1
+                # If it's not a 429, or if we exhausted retries:
+                self.consecutive_errors += 1
+                if self.profiler:
+                    self.profiler.api_fallbacks += 1
+                    
+                logger.error(f"[{datetime.datetime.now()}] LLM Constraint Generation Error: {e}. Fallback triggered (Error {self.consecutive_errors}/5).")
                 
-            import datetime
-            logger.error(f"[{datetime.datetime.now()}] LLM Constraint Generation Error: {e}. Fallback triggered (Error {self.consecutive_errors}/5).")
-            
-            if self.consecutive_errors >= 5:
-                logger.critical("5 consecutive Vertex AI API errors. Aborting run to prevent garbage data generation.")
-                import sys
-                sys.exit(1)
+                if self.consecutive_errors >= 5:
+                    logger.critical("5 consecutive fully-retried Vertex AI API errors. Aborting run to prevent garbage data generation.")
+                    import sys
+                    sys.exit(1)
+                    
+                # Fail closed on API error for this single episode: block all actions
+                mask.fill(0)
+                break
                 
-            if self.profiler and "vertex_ai_inference" in self.profiler.active_timers:
-                self.profiler.stop_timer("vertex_ai_inference")
-            # Fail closed on API error: block all actions
-            mask.fill(0)
-            
-        if self.profiler:
+        if self.profiler and "constraint_gen" in self.profiler.active_timers:
             self.profiler.stop_timer("constraint_gen")
             
         return mask

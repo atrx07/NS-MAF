@@ -83,6 +83,8 @@ class TrainingProfiler:
         self.api_calls_made = 0
         self.api_successes = 0
         self.api_fallbacks = 0
+        self.api_429_errors = 0
+        self.api_retries = 0
         self.api_budget_exhausted = False
         self.input_tokens = 0
         self.output_tokens = 0
@@ -128,7 +130,8 @@ class TrainingProfiler:
             api_freq = self.api_calls_made / self.step_count if self.step_count > 0 else 0.0
             logger.info(
                 f"[PROGRESS] Step: {self.step_count} | Episodes: {self.episode_count} | "
-                f"FPS: {fps:.2f} | CPU: {self.process.cpu_percent()}% | API Calls: {self.api_calls_made}/{self.api_request_budget} "
+                f"FPS: {fps:.2f} | CPU: {self.process.cpu_percent()}% | API Calls: {self.api_calls_made} | "
+                f"Success: {self.api_successes} | 429s: {self.api_429_errors} | Retries: {self.api_retries} | Fallbacks: {self.api_fallbacks}"
             )
 
     def generate_report(self) -> Dict[str, dict]:
@@ -158,6 +161,8 @@ class TrainingProfiler:
                 "api_calls_made": self.api_calls_made,
                 "api_successes": self.api_successes,
                 "api_fallbacks": self.api_fallbacks,
+                "api_429_errors": self.api_429_errors,
+                "api_retries": self.api_retries,
                 "api_request_budget": self.api_request_budget,
                 "api_calls_per_step": self.api_calls_made / self.step_count if self.step_count > 0 else 0.0,
                 "input_tokens": self.input_tokens,

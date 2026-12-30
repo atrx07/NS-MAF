@@ -14,7 +14,7 @@ from environments.cyborg_env import make_cyborg_env, CybORGTimeLimitWrapper
 from constraints.deterministic_validator import DeterministicValidatorWrapper
 from reasoning.llm_masking import LLMConstraintGenerator
 from telemetry.profiler import TrainingProfiler
-from CybORG.Simulator.Actions import Sleep
+from unittest.mock import MagicMock, patch
 
 @pytest.fixture
 def mock_profiler():
@@ -135,20 +135,24 @@ def test_llm_masking_cache_clear(base_env, mock_profiler):
     # It generates a new mask during reset, so call count increases by 1
     assert mock_client.models.generate_content.call_count == call_count + 1
 
-def test_llm_masking_fail_fast_abort(base_env, mock_profiler):
-    """Test that the generator aborts after 5 consecutive errors."""
+@patch("src.reasoning.llm_masking.time.sleep")
+@patch("src.reasoning.llm_masking.time.time")
+def test_llm_masking_fail_fast_abort(mock_time, mock_sleep, base_env, mock_profiler):
+    """Test that the generator aborts after 5 consecutive errors, even with retries."""
+    mock_time.return_value = 1000.0 # Static time so no rate limiting sleep is triggered
     constraint_gen = LLMConstraintGenerator(
         base_env, 
         use_caching=False, 
         profiler=mock_profiler
     )
     
-    # Mock client to always raise an exception
+    # Mock client to always raise a 429 exception
     mock_client = MagicMock()
-    mock_client.models.generate_content.side_effect = Exception("Vertex Quota Exceeded")
+    mock_client.models.generate_content.side_effect = Exception("429 RESOURCE_EXHAUSTED")
     constraint_gen.client = mock_client
     
-    # First 4 calls should just fail closed (return zeros) and increment counter
+    # First 4 calls should fail closed (return zeros) and increment counter
+    # Each of these 4 calls will trigger 4 retries, so it's 5 requests per generate_mask call
     for i in range(4):
         mask = constraint_gen.generate_mask(np.zeros(1))
         assert np.all(mask == 0)
@@ -161,3 +165,77 @@ def test_llm_masking_fail_fast_abort(base_env, mock_profiler):
     assert excinfo.value.code == 1
     assert constraint_gen.consecutive_errors == 5
     assert mock_profiler.api_fallbacks == 5
+
+@patch("src.reasoning.llm_masking.time.sleep")
+@patch("src.reasoning.llm_masking.time.time")
+def test_llm_masking_rate_limit(mock_time, mock_sleep, base_env, mock_profiler):
+    """Test that rate limiting delays requests less than 1.5s apart."""
+    mock_time.return_value = 1000.5
+    
+    constraint_gen = LLMConstraintGenerator(
+        base_env, 
+        use_caching=False, 
+        profiler=mock_profiler
+    )
+    
+    class MockContent:
+        text = "1"
+        usage_metadata = None
+        
+    mock_client = MagicMock()
+    mock_client.models.generate_content.return_value = MockContent()
+    constraint_gen.client = mock_client
+    
+    # Set the last call time to 1000.0 manually to simulate a recent call
+    import src.reasoning.llm_masking as masking
+    masking._last_api_call_time = 1000.0
+    
+    # The current time is 1000.5 (from return_value). Last call was 1000.0. Interval is 1.5s.
+    # So we expect sleep to be called with 1.5 - (1000.5 - 1000.0) = 1.0s
+    constraint_gen.generate_mask(np.zeros(1))
+    
+    mock_sleep.assert_called_with(1.0)
+
+@patch("src.reasoning.llm_masking.time.sleep")
+@patch("src.reasoning.llm_masking.time.time")
+def test_llm_masking_429_retry_success(mock_time, mock_sleep, base_env, mock_profiler):
+    """Test that a 429 error triggers backoff and eventual success resets the guard."""
+    mock_time.return_value = 1000.0
+    
+    constraint_gen = LLMConstraintGenerator(
+        base_env, 
+        use_caching=False, 
+        profiler=mock_profiler
+    )
+    import src.reasoning.llm_masking as masking
+    masking._last_api_call_time = 0.0 # Force rate limiter not to sleep on entry
+    
+    class MockContent:
+        text = "1"
+        usage_metadata = None
+        
+    # Fail twice with 429, then succeed
+    mock_client = MagicMock()
+    mock_client.models.generate_content.side_effect = [
+        Exception("429 RESOURCE_EXHAUSTED"),
+        Exception("429 RESOURCE_EXHAUSTED"),
+        MockContent()
+    ]
+    constraint_gen.client = mock_client
+    
+    mask = constraint_gen.generate_mask(np.zeros(1))
+    
+    # Rate limiter sleeps for 0, then retry sleeps for 30s, 60s
+    mock_sleep.assert_any_call(30)
+    mock_sleep.assert_any_call(60)
+    
+    # Consecutive errors should be 0 because it eventually succeeded
+    assert constraint_gen.consecutive_errors == 0
+    # Successes should be 1
+    assert mock_profiler.api_successes == 1
+    # 429s should be 2
+    assert mock_profiler.api_429_errors == 2
+    # Retries should be 2
+    assert mock_profiler.api_retries == 2
+    # Fallbacks should be 0 since it didn't fail-closed
+    assert mock_profiler.api_fallbacks == 0

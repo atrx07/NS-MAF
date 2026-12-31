@@ -175,7 +175,8 @@ class LLMConstraintGenerator:
                 
                 error_str = str(e)
                 is_retryable = ("429" in error_str or "RESOURCE_EXHAUSTED" in error_str or 
-                                "Quota Exceeded" in error_str or "504" in error_str or "DEADLINE_EXCEEDED" in error_str)
+                                "Quota Exceeded" in error_str or "504" in error_str or "DEADLINE_EXCEEDED" in error_str or
+                                "NameResolutionError" in error_str or "ConnectionError" in error_str or "getaddrinfo failed" in error_str)
                 
                 if is_retryable:
                     if self.profiler:
@@ -185,7 +186,7 @@ class LLMConstraintGenerator:
                         wait_time = backoff_schedule[attempt]
                         if self.profiler:
                             self.profiler.api_retries += 1
-                        logger.warning(f"[{datetime.datetime.now()}] Vertex API Retryable Error (429/504). Retrying in {wait_time}s (Attempt {attempt+1}/{len(backoff_schedule)}). Error: {e}")
+                        logger.warning(f"[{datetime.datetime.now()}] Vertex API Retryable Error (429/504/Net). Retrying in {wait_time}s (Attempt {attempt+1}/{len(backoff_schedule)}). Error: {e}")
                         time.sleep(wait_time)
                         attempt += 1
                         continue # Retry the loop
